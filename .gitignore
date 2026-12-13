@@ -1,0 +1,16 @@
+# ---------------------------------------------------------------
+# DATENSCHUTZ: Niemals persönliche Daten ins Repository!
+# Alle Daten werden nur auf dem iPhone erfasst.
+# ---------------------------------------------------------------
+*.xlsx
+*.xls
+*.csv
+*.pdf
+*.ics
+# Austauschdateien enthalten (verschlüsselte) persönliche Daten
+fristen-*.json
+
+node_modules/
+dist/
+.test.mjs
+.DS_Store

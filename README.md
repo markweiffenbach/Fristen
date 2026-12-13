@@ -1,0 +1,48 @@
+# Fristen (PWA)
+
+Web-App für das iPhone, gebaut wie die Renten-Web-App ([RetirementApp](https://github.com/markweiffenbach/RetirementApp)) und die
+[Gesundheits-App](https://github.com/markweiffenbach/Gesundheit): alles im Blick, was rechtzeitig erledigt werden muss.
+
+**Adresse:** https://markweiffenbach.github.io/Fristen/ – in Safari öffnen → Teilen → **Zum Home-Bildschirm**.
+
+| Reiter | Inhalt |
+| --- | --- |
+| **Übersicht** | Überfällig, jetzt erledigen, nächste 90 Tage; nächste Reise mit Dokumentenprüfung; Hinweis, wenn der Kalender aktualisiert werden sollte |
+| **Fristen** | alle Fristen nach Bereich, filterbar nach Person; Detailseite mit „Erneuert“, „Erledigt“, „Gekündigt“, „Nicht mehr nötig“ und Verlauf |
+| **Reisen** | Reisen erfassen; prüft, ob Personalausweis bzw. Reisepass lange genug gültig sind (z. B. 6 Monate über die Rückreise hinaus) und ob ESTA, ETA oder eTA vorliegen; Restzahlung und Stornofrist als Reisefristen |
+| **Daten** | Personen, Kalender-Export, Schnellstart, Austausch, Datenschutz, Hinweise |
+
+**Drei Arten von Fristen** (`src/core/status.ts`):
+
+* **Läuft ab** – Ausweis, Reisepass, Kreditkarte, ESTA, Festgeld: Erinnerung zum Vorlauf, „Erneuert“ schlägt das neue Ablaufdatum vor.
+* **Termin** – TÜV, Steuererklärung, Heizungswartung, Zahnarzt: einmalig oder regelmäßig; „Erledigt“ setzt den nächsten Termin.
+* **Vertrag mit Kündigungsfrist** – Versicherungen, Handy, Strom, Abos, BahnCard: letzter Kündigungstag wird vom Laufzeitende
+  zurückgerechnet (Monatsletzte bleiben Monatsletzte); verpasste Termine verlängern den Vertrag automatisch. Nach der Mindestlaufzeit
+  monatlich kündbare Verträge (Gesetz für faire Verbraucherverträge) melden sich nicht jeden Monat.
+
+**Vorlagen** (`src/core/catalog.ts`): rund 40 häufige Fristen mit passendem Vorlauf, Kündigungsfrist und Wiederholung sowie Hinweisen.
+Für den Führerschein rechnet die App die Umtauschfrist nach Fahrerlaubnis-Verordnung, Anlage 8e aus.
+
+**Erinnerungen:** Eine Web-App kann ohne Server keine Mitteilungen schicken. Deshalb erzeugt die App eine Kalenderdatei (`.ics`) mit
+Alarmen zum Vorlauf und am Vortag um 9 Uhr (`src/core/ics.ts`) – standardmäßig ohne Nummern und Notizen.
+
+**Datenschutz** – wie bei der Renten- und der Gesundheits-App:
+
+> Dieses Repository enthält **keine** persönlichen Daten, nur Programmcode. Die Testdaten sind frei erfunden.
+
+* Kein Server, keine Cloud, kein Tracking; Content-Security-Policy `connect-src 'none'`.
+* Gespeichert in IndexedDB, verschlüsselt mit AES-256-GCM; entsperrt mit **Face ID** (Passkey/PRF, ab iOS 18) oder Passwort.
+  Beim Verlassen sofort gesperrt, Sichtschutz im App-Umschalter.
+* Austausch zwischen zwei iPhones über eine verschlüsselte Datei (AirDrop), Stände werden zusammengeführt.
+
+## Entwicklung
+
+```bash
+npm ci
+npm test            # Tests mit erfundenen Daten
+npm run typecheck
+npm run build       # baut nach dist/
+```
+
+**Veröffentlichen:** `.github/workflows/pages.yml` baut bei jedem Push auf `main` und veröffentlicht über GitHub Pages
+(Einstellungen → Pages → Source: *GitHub Actions*).

@@ -152,27 +152,53 @@ export function exchangePage(): Page {
     busy = false; refresh();
   };
 
-  const send = () => run(async () => {
-    const text = await store.exportExchange(pw);
-    const result = await shareFile(new File([text], `fristen-${todayISO()}.json`, { type: 'application/json' }), 'Fristen – Austausch');
-    if (result === 'shared') info = 'Datei gesendet. Auf dem anderen iPhone in der Fristen-App unter „Daten → Austausch“ empfangen.';
-    if (result === 'saved') info = 'Datei wurde gespeichert.';
-  });
+  // Teilen geht in Safari nur direkt nach einem Tipp. Dauert das Verschlüsseln zu lange, ist die Datei danach fertig
+  // und ein zweiter Tipp teilt sie sofort.
+  let ready: File | undefined;
+  const share = async (file: File) => {
+    try {
+      const result = await shareFile(file, 'Fristen – Austausch');
+      ready = undefined;
+      if (result === 'shared') info = 'Datei gesendet. Auf dem anderen iPhone in der Fristen-App unter „Daten → Austausch“ empfangen.';
+      if (result === 'saved') info = 'Datei wurde gespeichert.';
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'NotAllowedError') { ready = file; info = 'Die Datei ist fertig verschlüsselt. Bitte noch einmal auf „Datei senden“ tippen.'; }
+      else throw e;
+    }
+  };
+  const send = () => {
+    if (ready && !busy) { const f = ready; error = ''; void share(f).then(refresh, (e) => { error = message(e); refresh(); }); return; }
+    return run(async () => {
+      const text = await store.exportExchange(pw);
+      await share(new File([text], `fristen-${todayISO()}.json`, { type: 'application/json' }));
+    });
+  };
 
-  const receive = () => run(async () => {
-    const file = await pickFile('.json,application/json,text/plain');
-    if (!file) return;
-    const stats = await store.importExchange(await file.text(), pw);
-    const parts = [stats.added ? `${stats.added} neu` : '', stats.updated ? `${stats.updated} aktualisiert` : '', stats.deleted ? `${stats.deleted} gelöscht` : ''].filter(Boolean);
-    info = parts.length ? `Übernommen: ${parts.join(', ')}.` : 'Alles war schon auf dem neuesten Stand.';
-    info += ' Die Datei kann jetzt in der Dateien-App gelöscht werden.';
-  });
+  // Die Dateiauswahl muss sofort im Tipp geöffnet werden: Nach einem „await“ (hier: Passwort merken) ignoriert Safari
+  // das Öffnen. Deshalb erst auswählen, danach Passwort merken und einlesen.
+  const receive = () => {
+    if (busy) return;
+    error = ''; info = '';
+    if (pw.length < 8) { error = 'Das Austausch-Passwort braucht mindestens 8 Zeichen.'; refresh(); return; }
+    // Ohne Typ-Filter: iOS graut per AirDrop empfangene .json-Dateien in „Dateien“ sonst je nach Herkunft aus
+    void pickFile('').then((file) => {
+      if (!file) return;
+      return run(async () => {
+        const text = await file.text();
+        if (!/^\s*\{/.test(text)) throw new Error(`„${file.name}“ ist keine Austauschdatei der Fristen-App. Bitte die per AirDrop empfangene Datei „fristen-….json“ wählen.`);
+        const stats = await store.importExchange(text, pw);
+        const parts = [stats.added ? `${stats.added} neu` : '', stats.updated ? `${stats.updated} aktualisiert` : '', stats.deleted ? `${stats.deleted} gelöscht` : ''].filter(Boolean);
+        info = parts.length ? `Übernommen: ${parts.join(', ')}.` : 'Alles war schon auf dem neuesten Stand.';
+        info += ' Die Datei kann jetzt in der Dateien-App gelöscht werden.';
+      });
+    });
+  };
 
   return {
     id: 'exchange', title: 'Austausch',
     render() {
       const pwInput = h('input', { type: 'password', class: 'text', value: pw, placeholder: 'Austausch-Passwort (mind. 8 Zeichen)', autocomplete: 'off',
-        oninput: (e: Event) => { pw = (e.target as HTMLInputElement).value; } });
+        oninput: (e: Event) => { pw = (e.target as HTMLInputElement).value; ready = undefined; } });
       return h('div', { class: 'page stack' },
         card(h('div', { class: 'card-title' }, 'So bleiben beide iPhones auf demselben Stand'),
           h('ol', { class: 'small' },

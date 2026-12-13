@@ -8,6 +8,7 @@ import { mergeData } from '../src/core/merge';
 import { Deadline, FristenData, Person, Trip, emptyData } from '../src/core/model';
 import { currentPeriod, nextRepeat, rate, renewalSuggestion, statusOf, subtractNotice } from '../src/core/status';
 import { checkTrip, tripLevel } from '../src/core/trips';
+import { parseMonths, parseNotice, planImport } from '../src/core/xlsximport';
 
 const tests: [string, () => void | Promise<void>][] = [];
 const test = (name: string, fn: () => void | Promise<void>) => tests.push([name, fn]);
@@ -206,6 +207,81 @@ test('Austauschdatei: verschlüsselt und nur mit Passwort lesbar', async () => {
   assert.deepEqual(await decryptExchange(text, 'geheim123'), data);
   await assert.rejects(decryptExchange(text, 'falsch123'), /Falsches/);
   await assert.rejects(decryptExchange('{"format":"gesundheit-austausch"}', 'x'), /keine Austauschdatei/);
+});
+
+// ---------- Excel-Import (erfundene Daten) ----------
+
+const xl = (name: string, rows: (string | number | null)[][]) => ({ name, rows: rows.map((r) => r.map((v) => (v === null ? (undefined as unknown as null) : v))) });
+const fileTables = () => [
+  xl('Anleitung', [['Text']]),
+  xl('Personen', [['Name', 'Geburtsdatum'], ['Anna', '02.04.1963'], ['Ben', 31000]]),
+  xl('Reisen', [['Reise', 'Von', 'Bis', 'Personen', 'Region', 'Pass-Restgültigkeit (Monate nach Reiseende)', 'Einreisegenehmigungen'],
+    ['Karibik', '01.03.2027', '15.03.2027', 'Anna, Ben', 'Welt', 6, 'ESTA'], ['Rom', '01.05.2027', '05.05.2027', '', 'EU', null, null]]),
+  xl('Fristen', [['Person', 'Bezeichnung', 'Kategorie', 'Art', 'Datum', 'Erinnern (Tage vorher)', 'Wiederholen (Monate)', 'Kündigungsfrist', 'Verlängerung (Monate)', 'Nummer', 'Reise', 'Erledigt am', 'Hinweis', 'Quelle'],
+    ['Anna, Ben', 'Reisepass', null, null, '30.06.2030', null, null, null, null, null, null, null, null, 'egal'],
+    ['', 'Hausrat Muster-Versicherung', 'Versicherungen', 'Kündigung', '24.05.2027', 45, null, '3 Monate', 12, 'HR-123', null, null, 'erfunden', null],
+    ['beide', 'Steuererklärung', null, null, '31.07.2027', null, 'jährlich', null, null, null, null, null, null, null],
+    ['Ben', 'Impfberatung', 'Gesundheit', 'Termin', '01.02.2027', 21, null, null, null, null, 'Karibik', null, null, null],
+    ['Anna', 'Personalausweis', null, null, null, null, null, null, null, null, null, null, null, null]]),
+];
+
+test('Excel: Monate und Kündigungsfristen deuten', () => {
+  assert.deepEqual(parseNotice('6 Wochen'), { value: 6, unit: 'wochen' });
+  assert.deepEqual(parseNotice(3), { value: 3, unit: 'monate' });
+  assert.deepEqual(parseNotice('1 Jahr'), { value: 12, unit: 'monate' });
+  assert.equal(parseMonths('jährlich'), 12);
+  assert.equal(parseMonths('alle 2 Jahre'), 24);
+  assert.equal(parseMonths('einmalig'), 0);
+  assert.equal(parseMonths(6), 6);
+});
+
+test('Excel: Personen, Fristen und Reisen übernehmen', () => {
+  const plan = planImport(fileTables() as never, emptyData());
+  assert.equal(plan.stats.persons.added, 2);
+  assert.equal(plan.stats.trips.added, 2);
+  assert.equal(plan.stats.deadlines.added, 5); // Reisepass zweimal, Hausrat, Steuer, Impfberatung
+  const persons = plan.upserts.persons as Person[];
+  assert.equal(persons.find((p) => p.name === 'Ben')!.birthDate, '1984-11-14');
+  const ds = plan.upserts.deadlines as Deadline[];
+  const passes = ds.filter((d) => d.templateId === 'reisepass');
+  assert.equal(passes.length, 2);
+  assert.equal(passes[0].kind, 'ablauf');
+  assert.equal(passes[0].leadDays, 120);
+  const hausrat = ds.find((d) => d.reference === 'HR-123')!;
+  assert.equal(hausrat.kind, 'kuendigung');
+  assert.equal(hausrat.personId, undefined);
+  assert.deepEqual([hausrat.noticeValue, hausrat.noticeUnit, hausrat.renewMonths], [3, 'monate', 12]);
+  assert.equal(ds.find((d) => d.title === 'Steuererklärung')!.repeatMonths, 12);
+  const trips = plan.upserts.trips as Trip[];
+  const karibik = trips.find((t) => t.title === 'Karibik')!;
+  assert.deepEqual(karibik.permits, ['esta']);
+  assert.equal(ds.find((d) => d.title === 'Impfberatung')!.tripId, karibik.id);
+  const rom = trips.find((t) => t.title === 'Rom')!;
+  assert.equal(rom.region, 'eu');
+  assert.equal(rom.minMonths, 0);
+  assert.equal(rom.personIds.length, 2);
+  assert.ok(plan.warnings.some((w) => w.includes('Personalausweis (Anna)')));
+});
+
+test('Excel: erneutes Übernehmen ohne Doppelungen, Erledigtes bleibt', () => {
+  const data = emptyData();
+  const plan = planImport(fileTables() as never, data);
+  for (const c of ['persons', 'deadlines', 'trips'] as const) (data[c] as unknown[]).push(...plan.upserts[c].map((r) => ({ ...r, updatedAt: 1 })));
+  const again = planImport(fileTables() as never, data);
+  assert.equal(again.stats.deadlines.unchanged, 5);
+  assert.equal(again.stats.deadlines.added + again.stats.deadlines.updated, 0);
+  // In der App erledigt: Steuer ein Jahr weiter, mit Verlauf
+  const steuer = data.deadlines.find((d) => d.title === 'Steuererklärung')!;
+  steuer.due = '2028-07-31'; steuer.history = [{ date: '2027-06-01', text: 'erledigt' }];
+  const third = planImport(fileTables() as never, data);
+  assert.equal(third.stats.deadlines.updated, 0);
+  // Zeile in der Datei gelöscht → auch in der App entfernen; in der App angelegte Frist bleibt
+  data.deadlines.push(dl({ id: 'eigene', title: 'In der App angelegt' }));
+  const tables = fileTables();
+  tables[3].rows.splice(2, 1); // Hausrat
+  const fourth = planImport(tables as never, data);
+  assert.equal(fourth.stats.deadlines.removed, 1);
+  assert.ok(!fourth.removals.deadlines.includes('eigene'));
 });
 
 let failed = 0;

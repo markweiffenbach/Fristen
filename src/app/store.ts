@@ -4,6 +4,7 @@ import { decryptExchange, encryptExchange } from '../core/exchange';
 import { mergeData, MergeStats } from '../core/merge';
 import { COLLECTIONS, Collection, Deadline, FristenData, Person, Rec, Trip, alive, emptyData, isFristenData, uid } from '../core/model';
 import { Rated, rate, urgentCount } from '../core/status';
+import type { ImportPlan } from '../core/xlsximport';
 import { Vault } from './vault';
 
 type Listener = () => void;
@@ -80,6 +81,23 @@ export class FristenStore {
     const i = list.findIndex((r) => r.id === id);
     // Nur ID und Löschvermerk behalten – die Inhalte werden entfernt
     if (i >= 0) list[i] = { id, updatedAt: now, deleted: true };
+  }
+
+  /** Übernimmt die Änderungen aus einer Excel-Datei (siehe core/xlsximport.ts). */
+  async applyImport(plan: ImportPlan) {
+    if (!this.data) throw new Error('gesperrt');
+    const now = Date.now();
+    for (const c of COLLECTIONS) {
+      const list = this.data[c] as Rec[];
+      for (const rec of plan.upserts[c]) {
+        const full = { ...rec, updatedAt: now };
+        const i = list.findIndex((r) => r.id === full.id);
+        if (i >= 0) list[i] = full; else list.push(full);
+      }
+      for (const id of plan.removals[c]) this.markDeleted(c, id, now);
+    }
+    await this.persist();
+    this.emit();
   }
 
   async remove(c: Collection, id: string) {

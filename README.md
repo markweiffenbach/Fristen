@@ -23,6 +23,17 @@ Web-App für das iPhone, gebaut wie die Renten-Web-App ([RetirementApp](https://
 **Vorlagen** (`src/core/catalog.ts`): rund 40 häufige Fristen mit passendem Vorlauf, Kündigungsfrist und Wiederholung sowie Hinweisen.
 Für den Führerschein rechnet die App die Umtauschfrist nach Fahrerlaubnis-Verordnung, Anlage 8e aus.
 
+**Excel-Import (wie bei der Renten- und der Gesundheits-App):** *Daten → Aus Excel-Datei übernehmen* liest eine .xlsx-Datei,
+z. B. `Fristen.xlsx` aus Google Drive (Dateiauswahl → Durchsuchen → Drive). Erkannt werden die Blätter **Personen** (Name,
+Geburtsdatum), **Fristen** (Person – leer oder „beide“ = gemeinsam, mehrere Namen = je Person eine Frist –, Bezeichnung, Kategorie,
+Art Ablauf/Termin/Kündigung, Datum, Erinnern in Tagen, Wiederholen in Monaten, Kündigungsfrist wie „3 Monate“, Verlängerung,
+Nummer, Reise, Erledigt am, Hinweis) und **Reisen** (Reise, von, bis, Personen, Region EU/Welt, Pass-Restgültigkeit in Monaten,
+Einreisegenehmigungen wie „ESTA“). Spaltenreihenfolge und Überschriftenzeile sind frei; Bezeichnungen wie „Reisepass“ oder „ESTA“
+werden den Vorlagen zugeordnet. Die App zeigt vorher, was neu, geändert oder entfernt wird. Jede Zeile bekommt eine feste ID –
+erneutes Übernehmen erzeugt keine Doppelungen, in der App Erledigtes bleibt erhalten, in der Datei gelöschte Zeilen verschwinden
+auch in der App, direkt in der App angelegte Fristen bleiben unberührt (`src/core/xlsximport.ts`). Die Datei wird nur auf dem
+iPhone gelesen.
+
 **Erinnerungen:** Eine Web-App kann ohne Server keine Mitteilungen schicken. Deshalb erzeugt die App eine Kalenderdatei (`.ics`) mit
 Alarmen zum Vorlauf und am Vortag um 9 Uhr (`src/core/ics.ts`) – standardmäßig ohne Nummern und Notizen.
 

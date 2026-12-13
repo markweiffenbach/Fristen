@@ -5,6 +5,7 @@ import { h, icon } from '../dom';
 import { store } from '../store';
 import { Page, badge, card, navRow, navigate, section, switchTab, today, toolButton } from '../ui';
 import { calendarPage, exchangePage, personsSetupPage } from './data';
+import { excelPage } from './excel';
 import { deadlineRow, quickStartPage, templatePicker } from './deadlines';
 import { tripPage } from './trips';
 
@@ -75,6 +76,7 @@ function welcome(): HTMLElement {
       h('h2', { class: 'center' }, 'Willkommen'),
       h('p', { class: 'sub center' }, 'Hier behaltet ihr alles im Blick, was rechtzeitig erledigt werden muss: Ausweise und Reisepässe, Kündigungsfristen, TÜV, Steuer, Wartungen – und ob die Dokumente für die nächste Reise reichen.')),
     h('button', { class: 'primary', onclick: () => navigate(personsSetupPage()) }, icon('people'), ' Personen anlegen'),
+    h('button', { class: 'secondary', onclick: () => navigate(excelPage()) }, icon('download'), ' Aus Excel-Datei übernehmen'),
     h('button', { class: 'secondary', onclick: () => navigate(exchangePage()) }, icon('sync'), ' Daten vom anderen iPhone übernehmen'),
     h('p', { class: 'caption pad' }, 'Sind auf dem anderen iPhone schon Fristen erfasst: dort unter „Daten → Austausch“ die Datei per AirDrop senden und hier übernehmen.'));
 }

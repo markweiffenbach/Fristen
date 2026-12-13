@@ -4,6 +4,7 @@ import { buildIcs } from '../../core/ics';
 import type { Person } from '../../core/model';
 import { h, icon } from '../dom';
 import { message, store } from '../store';
+import { excelPage } from './excel';
 import { VaultError, platformAuthenticatorAvailable } from '../vault';
 import {
   Page, back, card, confirmDelete, dateInput, field, flash, navRow, navigate, pickFile, refresh, row, section, shareFile, textInput, today,
@@ -26,6 +27,9 @@ export const dataPage = (): Page => ({
         navRow([icon('bell', 'icon accent'), h('div', { class: 'grow' }, h('div', { class: 'row-title' }, 'In den iPhone-Kalender übernehmen'),
           h('div', { class: 'caption' }, store.prefs.lastIcs ? `Zuletzt am ${formatDE(todayISO(new Date(store.prefs.lastIcs)))}` : 'Termine mit Erinnerung, auch wenn die App zu ist'))], () => navigate(calendarPage())),
         navRow([icon('list', 'icon accent'), h('span', { class: 'row-label' }, 'Schnellstart: wichtige Fristen eintragen')], () => navigate(quickStartPage()))),
+      section('Excel',
+        navRow([icon('download', 'icon accent'), h('div', { class: 'grow' }, h('div', { class: 'row-title' }, 'Aus Excel-Datei übernehmen'),
+          h('div', { class: 'caption' }, 'z. B. „Fristen.xlsx“ aus Google Drive'))], () => navigate(excelPage()))),
       section('Zwischen den iPhones austauschen',
         navRow([icon('sync', 'icon accent'), h('div', { class: 'grow' }, h('div', { class: 'row-title' }, 'Austausch per AirDrop'),
           h('div', { class: 'caption' }, store.prefs.lastExchange ? `Zuletzt empfangen am ${formatDE(todayISO(new Date(store.prefs.lastExchange)))}` : 'Verschlüsselte Datei senden oder empfangen'))], () => navigate(exchangePage()))),
@@ -60,7 +64,8 @@ export function personsSetupPage(): Page {
           await store.upsertMany<Person>('persons', list.map((name) => ({ name })));
           back();
           navigate(quickStartPage());
-        } }, 'Weiter'));
+        } }, 'Weiter'),
+        h('button', { class: 'secondary', onclick: () => { back(); navigate(excelPage()); } }, icon('download'), ' Stattdessen aus Excel-Datei übernehmen'));
     },
   };
 }

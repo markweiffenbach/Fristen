@@ -3,11 +3,11 @@ import { formatDE, isValidISO, todayISO } from '../../core/dates';
 import { buildIcs } from '../../core/ics';
 import type { Person } from '../../core/model';
 import { h, icon } from '../dom';
-import { message, store } from '../store';
+import { DEFAULT_BACKUP_DAYS, message, store } from '../store';
 import { excelPage } from './excel';
 import { VaultError, platformAuthenticatorAvailable } from '../vault';
 import {
-  Page, back, card, confirmDelete, dateInput, field, flash, navRow, navigate, pickFile, refresh, row, section, shareFile, textInput, today,
+  Page, back, card, confirmDelete, dateInput, field, flash, navRow, navigate, pickFile, refresh, row, section, selectInput, shareFile, textInput, today,
 } from '../ui';
 import { quickStartPage } from './deadlines';
 
@@ -33,6 +33,7 @@ export const dataPage = (): Page => ({
       section('Zwischen den iPhones austauschen',
         navRow([icon('sync', 'icon accent'), h('div', { class: 'grow' }, h('div', { class: 'row-title' }, 'Austausch per AirDrop'),
           h('div', { class: 'caption' }, store.prefs.lastExchange ? `Zuletzt empfangen am ${formatDE(todayISO(new Date(store.prefs.lastExchange)))}` : 'Verschlüsselte Datei senden oder empfangen'))], () => navigate(exchangePage()))),
+      backupSection(),
       securitySection(),
       section('Gespeichert auf diesem iPhone',
         row('Offene Fristen', String(open)),
@@ -164,6 +165,7 @@ export function exchangePage(): Page {
     try {
       const result = await shareFile(file, 'Fristen – Austausch');
       ready = undefined;
+      if (result !== 'cancelled') await store.markBackedUp();
       if (result === 'shared') info = 'Datei gesendet. Auf dem anderen iPhone in der Fristen-App unter „Daten → Austausch“ empfangen.';
       if (result === 'saved') info = 'Datei wurde gespeichert.';
     } catch (e) {
@@ -281,3 +283,17 @@ const infoPage = (): Page => ({
         p('Wird das App-Symbol vom Home-Bildschirm gelöscht, sind die Daten weg. Deshalb regelmäßig mit dem anderen iPhone austauschen – dann hat jedes iPhone eine vollständige Kopie.')));
   },
 });
+
+// ---------- Sicherung ----------
+
+/** Wann zuletzt gesichert wurde und wann die App wieder daran erinnert. */
+function backupSection(): HTMLElement {
+  const days = store.daysSinceBackup();
+  return section('Sicherung',
+    navRow([icon('archive', 'icon accent'), h('div', { class: 'grow' }, h('div', { class: 'row-title' }, 'Jetzt sichern'),
+      h('div', { class: `caption ${store.backupDue() ? 'warn-text' : ''}` }, days === null ? 'Noch keine Sicherung erstellt' : `Letzte Sicherung ${days === 0 ? 'heute' : `vor ${days} ${days === 1 ? 'Tag' : 'Tagen'}`} (${formatDE(todayISO(new Date(store.prefs.lastBackup!)))})`))], () => navigate(exchangePage())),
+    h('label', { class: 'field inline' }, h('span', { class: 'field-label grow' }, 'Erinnern nach'),
+      selectInput([{ value: '14', label: '2 Wochen' }, { value: '30', label: '4 Wochen' }, { value: '60', label: '2 Monaten' }, { value: '90', label: '3 Monaten' }, { value: '0', label: 'nie' }],
+        String(store.prefs.backupDays ?? DEFAULT_BACKUP_DAYS), (v) => { void store.setPref('backupDays', Number(v)); })),
+    h('div', { class: 'row caption' }, 'Eine Sicherung ist die verschlüsselte Austauschdatei: per AirDrop ans andere iPhone senden (dann hat es eine vollständige Kopie) oder über „In Dateien sichern“ ablegen.'));
+}

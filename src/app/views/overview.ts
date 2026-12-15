@@ -21,7 +21,7 @@ export const overviewPage = (): Page => ({
     const next = rated.filter((r) => (r.s.level === 'soon' || r.s.level === 'ok') && r.s.actionDate <= horizon);
     const overdue = rated.filter((r) => r.s.level === 'overdue').length;
     const trip = upcomingTrips(store.trips, t)[0];
-    const children: (HTMLElement | null)[] = [];
+    const children: (HTMLElement | null)[] = [backupBanner()];
 
     children.push(h('div', { class: 'tiles three' },
       tile('Überfällig', overdue, overdue ? 'sofort kümmern' : 'nichts verpasst', overdue ? 'bad' : 'ok'),
@@ -79,4 +79,14 @@ function welcome(): HTMLElement {
     h('button', { class: 'secondary', onclick: () => navigate(excelPage()) }, icon('download'), ' Aus Excel-Datei übernehmen'),
     h('button', { class: 'secondary', onclick: () => navigate(exchangePage()) }, icon('sync'), ' Daten vom anderen iPhone übernehmen'),
     h('p', { class: 'caption pad' }, 'Sind auf dem anderen iPhone schon Fristen erfasst: dort unter „Daten → Austausch“ die Datei per AirDrop senden und hier übernehmen.'));
+}
+
+/** Erinnerung an die Sicherung: Ohne Sicherung wären die Daten beim Löschen der App oder Verlust des iPhones weg. */
+function backupBanner(): HTMLElement | null {
+  if (!store.backupDue()) return null;
+  const days = store.daysSinceBackup();
+  return h('button', { class: 'banner warn backup-banner', onclick: () => navigate(exchangePage()) }, icon('archive', 'icon big'),
+    h('div', { class: 'grow' }, h('div', { class: 'strong' }, days === null ? 'Noch keine Sicherung' : `Letzte Sicherung vor ${days} Tagen`),
+      h('p', { class: 'sub' }, 'Die Daten liegen nur auf diesem iPhone. Jetzt eine verschlüsselte Sicherung per AirDrop ans andere iPhone senden oder in „Dateien“ sichern.')),
+    icon('back', 'icon chevron'));
 }

@@ -370,3 +370,4 @@ textarea.text { resize: vertical; font-size: 14px; line-height: 1.4; }
 /* Erinnerung an die Sicherung */
 .backup-banner { width: 100%; text-align: left; }
 .field.inline .select { width: auto; max-width: 160px; }
+.banner ul { padding-left: 18px; margin: 4px 0; }

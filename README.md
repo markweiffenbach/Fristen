@@ -34,6 +34,13 @@ erneutes Übernehmen erzeugt keine Doppelungen, in der App Erledigtes bleibt erh
 auch in der App, direkt in der App angelegte Fristen bleiben unberührt (`src/core/xlsximport.ts`). Die Datei wird nur auf dem
 iPhone gelesen.
 
+**Excel-Export (Excel als Datenbank):** *Daten → Excel-Datei übernehmen oder sichern → Als Excel-Datei sichern* schreibt
+Personen, Fristen und Reisen als `Fristen.xlsx` im selben Aufbau wie der Import (`src/core/xlsxexport.ts`, `src/core/xlsxwrite.ts`) –
+auch in der App angelegte, erledigte oder geänderte Fristen. Die Spalte „ID (nicht ändern)“ verbindet jede Zeile mit der Frist bzw.
+Reise in der App; bei einer solchen Datei gilt das Blatt als vollständig, in Excel gelöschte Zeilen werden beim Übernehmen auch in
+der App entfernt. Vor dem Übernehmen warnt die App, wenn seit dem letzten Abgleich in der App bearbeitete Fristen überschrieben oder
+entfernt würden.
+
 **Erinnerungen:** Eine Web-App kann ohne Server keine Mitteilungen schicken. Deshalb erzeugt die App eine Kalenderdatei (`.ics`) mit
 Alarmen zum Vorlauf und am Vortag um 9 Uhr (`src/core/ics.ts`) – standardmäßig ohne Nummern und Notizen.
 

@@ -172,12 +172,23 @@ export function planImport(tables: Table[], current: FristenData): ImportPlan {
     return `xl-${prefix}-` + stableHash(n > 1 ? `${key}#${n}` : key);
   };
   const fresh = per<Draft<Rec>[]>(() => []);
+  // Aus der App gesicherte Datei (mit ID-Spalte): Das Blatt ist vollständig – fehlende Zeilen wurden in Excel gelöscht
+  const complete = new Set<Collection>();
+  const usedIds = new Set<string>();
+  /** ID aus der Datei, sonst die abgeleitete (eine kopierte Zeile mit doppelter ID wird neu angelegt). */
+  const givenId = (row: CellValue[], H: Record<string, number>, derived: string) => {
+    const given = H.id !== undefined ? rawText(row[H.id]) : '';
+    const id = given && !usedIds.has(given) ? given : derived;
+    usedIds.add(id);
+    return id;
+  };
 
   // ---- Reisen (zuerst, damit Fristen auf eine Reise verweisen können) ----
   const tripIds = new Map<string, string>();
   for (const t of byKind('trips')) {
     sheets.push('trips');
     const found = findHeader(t.rows, (h) => {
+      if (/^id\b/.test(h)) return 'id';
       if (/^(reise|name|bezeichnung|ziel|titel)/.test(h)) return 'title';
       if (/^(von|beginn|start|abreise|ab$)/.test(h)) return 'start';
       if (/^(bis|ende|rueckreise|rueckkehr)/.test(h)) return 'end';
@@ -190,6 +201,7 @@ export function planImport(tables: Table[], current: FristenData): ImportPlan {
     }, ['title', 'start']);
     if (!found) { warnings.push(`Blatt „${t.name}“: Spalten „Reise“ und „Von“ nicht gefunden.`); continue; }
     const { header: H, start } = found;
+    if (H.id !== undefined) complete.add('trips');
     for (let r = start; r < t.rows.length; r++) {
       const row = t.rows[r] ?? [];
       const title = text(row[H.title]);
@@ -211,7 +223,7 @@ export function planImport(tables: Table[], current: FristenData): ImportPlan {
         if (p.id === 'uk-eta') return /uk|gross|england|britann/.test(permitsText);
         return /kanada|canada|ca eta/.test(permitsText);
       }).map((p) => p.id);
-      const id = idFor('t', `${norm(title)}|${from}`);
+      const id = givenId(row, H, idFor('t', `${norm(title)}|${from}`));
       tripIds.set(norm(title), id);
       fresh.trips.push({
         id, title, start: from, end: to, personIds, region,
@@ -226,6 +238,8 @@ export function planImport(tables: Table[], current: FristenData): ImportPlan {
   for (const t of byKind('deadlines')) {
     sheets.push('deadlines');
     const found = findHeader(t.rows, (h) => {
+      if (/^id\b/.test(h)) return 'id';
+      if (/^(abschluss|grund)/.test(h)) return 'reason';
       if (/^(bezeichnung|frist|was|titel|name des|dokument$)/.test(h)) return 'title';
       if (/^(person|wer|fuer wen|inhaber)/.test(h)) return 'person';
       if (/^kategorie|^bereich/.test(h)) return 'category';
@@ -244,6 +258,7 @@ export function planImport(tables: Table[], current: FristenData): ImportPlan {
     }, ['title', 'due']);
     if (!found) { warnings.push(`Blatt „${t.name}“: Spalten „Bezeichnung“ und „Datum“ nicht gefunden.`); continue; }
     const { header: H, start } = found;
+    if (H.id !== undefined) complete.add('deadlines');
     for (let r = start; r < t.rows.length; r++) {
       const row = t.rows[r] ?? [];
       const title = text(row[H.title]);
@@ -252,7 +267,10 @@ export function planImport(tables: Table[], current: FristenData): ImportPlan {
       if (!text(row[H.due])) { const who = text(row[H.person]); undated.push(who ? `${title} (${who})` : title); continue; }
       const due = cellDate(row[H.due]);
       if (!due) { warnings.push(`${where}: Datum „${text(row[H.due])}“ nicht erkannt – Zeile übersprungen.`); continue; }
-      const tpl = matchTemplate(text(row[H.template])) ?? matchTemplate(title);
+      // „keine“ in der Spalte Vorlage: bewusst ohne Vorlage (aus der App gesichert)
+      const tplText = text(row[H.template]);
+      const noTemplate = !!tplText && /^(keine?|ohne)?$/.test(norm(tplText));
+      const tpl = noTemplate ? undefined : matchTemplate(tplText) ?? matchTemplate(title);
       const kind = parseKind(text(row[H.kind])) ?? tpl?.kind ?? 'termin';
       const category = parseCategory(text(row[H.category])) ?? tpl?.category ?? 'sonstiges';
       const lead = cellNumber(row[H.lead]);
@@ -262,9 +280,10 @@ export function planImport(tables: Table[], current: FristenData): ImportPlan {
       const closed = H.closed !== undefined ? cellDate(row[H.closed]) : null;
       const tripId = H.trip !== undefined && text(row[H.trip]) ? tripIds.get(norm(text(row[H.trip]))) : undefined;
       if (H.trip !== undefined && text(row[H.trip]) && !tripId) warnings.push(`${where}: Reise „${text(row[H.trip])}“ steht nicht im Blatt „Reisen“.`);
+      const reasonText = norm(text(row[H.reason]));
       for (const p of personsIn(row[H.person])) {
         const d: Draft<Deadline> = {
-          id: idFor('f', `${p ? norm(p.name) : '*'}|${norm(title)}`),
+          id: givenId(row, H, idFor('f', `${p ? norm(p.name) : '*'}|${norm(title)}`)),
           title, category, kind, due, personId: p?.id,
           leadDays: lead !== undefined ? Math.max(0, Math.round(lead)) : tpl?.leadDays ?? 30,
           templateId: tpl?.id, reference: rawText(row[H.reference]) || undefined, note: text(row[H.note]) || undefined, tripId,
@@ -275,7 +294,11 @@ export function planImport(tables: Table[], current: FristenData): ImportPlan {
           d.noticeUnit = notice?.unit ?? tpl?.noticeUnit ?? 'monate';
           d.renewMonths = renew ?? tpl?.renewMonths ?? 12;
         }
-        if (closed) { d.closed = closed; d.closedReason = kind === 'kuendigung' ? 'gekuendigt' : 'erledigt'; }
+        if (closed) {
+          d.closed = closed;
+          d.closedReason = /archiv|nicht mehr/.test(reasonText) ? 'archiviert' : /kuendig/.test(reasonText) ? 'gekuendigt' : /erledig/.test(reasonText) ? 'erledigt'
+            : kind === 'kuendigung' ? 'gekuendigt' : 'erledigt';
+        }
         fresh.deadlines.push(d);
       }
     }
@@ -304,7 +327,7 @@ export function planImport(tables: Table[], current: FristenData): ImportPlan {
       else stats[c].unchanged++;
     }
     for (const r of current[c] as Rec[]) {
-      if (!r.deleted && isImported(r.id) && !seen.has(r.id)) { removals[c].push(r.id); stats[c].removed++; }
+      if (!r.deleted && (isImported(r.id) || complete.has(c)) && !seen.has(r.id)) { removals[c].push(r.id); stats[c].removed++; }
     }
   }
   return { upserts, removals, stats, sheets: [...new Set(sheets)], warnings, personNames: [...new Set([...touched.values()].map((p) => p.name))] };
@@ -321,5 +344,29 @@ function keepProgress(old: Deadline, fromFile: Deadline): Deadline {
 
 export const hasChanges = (plan: ImportPlan) =>
   Object.values(plan.upserts).some((l) => l.length) || Object.values(plan.removals).some((l) => l.length);
+
+/** Datensätze, die seit `since` in der App geändert, angelegt oder gelöscht wurden und die der Import überschreiben oder entfernen würde. */
+export function overwrittenSince(plan: ImportPlan, current: FristenData, since: number): string[] {
+  const out: string[] = [];
+  const label = (c: Collection, r: Rec): string => {
+    if (c === 'persons') return `Person ${(r as Person).name}`;
+    if (c === 'trips') return `Reise ${(r as Trip).title}`;
+    const d = r as Deadline;
+    const who = d.personId ? current.persons.find((p) => p.id === d.personId)?.name : undefined;
+    return who ? `${d.title} (${who})` : d.title;
+  };
+  for (const c of COLLECTIONS) {
+    const list = current[c] as Rec[];
+    for (const rec of plan.upserts[c]) {
+      const old = list.find((r) => r.id === rec.id);
+      if (old && old.updatedAt > since) out.push(old.deleted ? `${label(c, rec)} – in der App gelöscht, käme zurück` : `${label(c, old)} – in der App geändert`);
+    }
+    for (const id of plan.removals[c]) {
+      const old = list.find((r) => r.id === id);
+      if (old && old.updatedAt > since) out.push(`${label(c, old)} – in der App angelegt oder geändert, würde entfernt`);
+    }
+  }
+  return out;
+}
 
 export type { ISODate };

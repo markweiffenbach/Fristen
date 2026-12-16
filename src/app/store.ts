@@ -15,6 +15,8 @@ interface Prefs {
   lastBackup?: number;
   /** Erinnerung an die Sicherung nach so vielen Tagen (0 = aus) */
   backupDays?: number;
+  /** Zuletzt mit der Excel-Datei abgeglichen (übernommen oder als Excel gesichert) */
+  lastExcelSync?: number;
 }
 export const DEFAULT_BACKUP_DAYS = 30;
 

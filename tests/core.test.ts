@@ -8,7 +8,8 @@ import { mergeData } from '../src/core/merge';
 import { Deadline, FristenData, Person, Trip, emptyData } from '../src/core/model';
 import { currentPeriod, nextRepeat, rate, renewalSuggestion, statusOf, subtractNotice } from '../src/core/status';
 import { checkTrip, tripLevel } from '../src/core/trips';
-import { parseMonths, parseNotice, planImport } from '../src/core/xlsximport';
+import { overwrittenSince, parseMonths, parseNotice, planImport, readTables } from '../src/core/xlsximport';
+import { exportXlsx } from '../src/core/xlsxexport';
 
 const tests: [string, () => void | Promise<void>][] = [];
 const test = (name: string, fn: () => void | Promise<void>) => tests.push([name, fn]);
@@ -282,6 +283,35 @@ test('Excel: erneutes Übernehmen ohne Doppelungen, Erledigtes bleibt', () => {
   const fourth = planImport(tables as never, data);
   assert.equal(fourth.stats.deadlines.removed, 1);
   assert.ok(!fourth.removals.deadlines.includes('eigene'));
+});
+
+test('Excel-Export: zurück übernehmen ohne Änderungen, Löschen und Überschreiben erkennen', async () => {
+  const data = emptyData();
+  const plan = planImport(fileTables() as never, data);
+  for (const c of ['persons', 'deadlines', 'trips'] as const) (data[c] as unknown[]).push(...plan.upserts[c].map((r) => ({ ...r, updatedAt: 1 })));
+  const ben = data.persons.find((p) => p.name === 'Ben')!;
+  const karibik = data.trips.find((t) => t.title === 'Karibik')!;
+  // In der App angelegt: ohne Vorlage trotz passendem Namen, archiviert, mit Reise; Kündigung in Wochen; erledigter Termin mit Verlauf
+  data.deadlines.push(
+    dl({ id: 'eigen1', title: 'Reisepass', templateId: undefined, personId: ben.id, closed: '2026-01-05', closedReason: 'archiviert', tripId: karibik.id, note: 'Test & <x>' }),
+    dl({ id: 'eigen2', title: 'Handyvertrag', kind: 'kuendigung', category: 'vertrag', noticeValue: 6, noticeUnit: 'wochen', renewMonths: 0, reference: '0049 170' }),
+  );
+  const steuer = data.deadlines.find((d) => d.title === 'Steuererklärung')!;
+  steuer.history = [{ date: '2026-06-01', text: 'erledigt' }];
+  data.trips.push({ id: 'reise1', updatedAt: 1, title: 'Kanada & UK', start: '2027-05-01', end: '2027-05-20', personIds: [ben.id], region: 'welt', minMonths: 3, permits: ['uk-eta', 'ca-eta'] });
+  const tables = await readTables(exportXlsx(data, '2026-12-16'));
+  const back = planImport(tables, data);
+  for (const c of ['persons', 'deadlines', 'trips'] as const) {
+    assert.equal(back.upserts[c].length + back.removals[c].length, 0, `${c}: ${JSON.stringify(back.upserts[c])} ${back.removals[c]}`);
+  }
+  assert.equal(back.stats.deadlines.unchanged, data.deadlines.length);
+  // Die in der App angelegte Frist in Excel gelöscht → wird entfernt
+  const fristen = tables.find((t) => t.name === 'Fristen')!;
+  const without = tables.map((t) => (t === fristen ? { ...t, rows: t.rows.filter((r) => !r.includes('eigen2')) } : t));
+  assert.deepEqual(planImport(without, data).removals.deadlines, ['eigen2']);
+  // Inzwischen in der App geändert → Warnung
+  const changed = { ...data, deadlines: data.deadlines.map((d) => (d.id === 'eigen2' ? { ...d, updatedAt: 500, due: '2030-01-01' } : d)) };
+  assert.deepEqual(overwrittenSince(planImport(tables, changed), changed, 100), ['Handyvertrag – in der App geändert']);
 });
 
 let failed = 0;

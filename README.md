@@ -64,3 +64,15 @@ npm run build       # baut nach dist/
 
 **Veröffentlichen:** `.github/workflows/pages.yml` baut bei jedem Push auf `main` und veröffentlicht über GitHub Pages
 (Einstellungen → Pages → Source: *GitHub Actions*).
+
+## Gemeinsame Bausteine
+
+`src/shared/` ist in allen fünf Apps (Renten, Gesundheit, Notfall, Fristen, Versicherungen) identisch:
+verschlüsselte Ablage (`vault.ts`), Austauschdatei (`sealed.ts`), Zusammenführen (`merge.ts`),
+Excel-Schreiber (`xlsxwrite.ts`) und dauerhafter Speicher (`persist.ts`). Was jede App über sich angibt
+(Name der Datenbank, Passkey-Kennung, Format der Austauschdatei), steht in `src/app/config.ts` und darf
+sich nie ändern.
+
+`npm test` prüft zuerst, dass `src/shared/` zur Prüfsummen-Liste passt. Bei einer gewollten Änderung:
+`node tools/shared.mjs stamp`, dann `node tools/shared.mjs sync ../notfall ../fristen …` in die anderen Apps
+kopieren und dort jeweils testen.

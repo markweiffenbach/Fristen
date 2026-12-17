@@ -5,7 +5,7 @@
 import { CATEGORIES, PERMITS } from './catalog';
 import type { Deadline, FristenData, Trip } from './model';
 import { alive } from './model';
-import { XCell, XSheet, buildXlsx } from './xlsxwrite';
+import { XCell, XSheet, buildXlsx } from '../shared/xlsxwrite';
 
 export const ID_HEADER = 'ID (nicht ändern)';
 

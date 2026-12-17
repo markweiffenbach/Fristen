@@ -5,7 +5,7 @@ import { mergeData, MergeStats } from '../core/merge';
 import { COLLECTIONS, Collection, Deadline, FristenData, Person, Rec, Trip, alive, emptyData, isFristenData, uid } from '../core/model';
 import { Rated, rate, urgentCount } from '../core/status';
 import type { ImportPlan } from '../core/xlsximport';
-import { Vault } from './vault';
+import { Vault } from '../shared/vault';
 
 type Listener = () => void;
 /** Einstellungen nur dieses iPhones (werden nicht ausgetauscht). */

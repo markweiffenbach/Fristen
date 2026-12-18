@@ -315,6 +315,38 @@ test('Excel-Export: zurück übernehmen ohne Änderungen, Löschen und Überschr
 });
 
 let failed = 0;
+test('Weitergabe aus der Versicherungs-App: nur eigene Fristen, Erledigtes bleibt, gleiche Nummer wird aktualisiert', () => {
+  const data = emptyData();
+  data.deadlines.push(dl({ id: 'xl-f-alt', title: 'Handyvertrag', kind: 'kuendigung', due: '2027-05-01', reference: '555' }));
+  data.deadlines.push(dl({ id: 'hand', title: 'Haftpflicht', kind: 'kuendigung', category: 'versicherung', due: '2026-10-01', reference: 'HP-100', leadDays: 45 }));
+  const handoff = (rows: unknown[][]) => [
+    { name: 'Weitergabe', rows: [['Von', 'Versicherungs-App']] },
+    { name: 'Fristen', rows: [['ID', 'Bezeichnung', 'Kategorie', 'Art', 'Datum', 'Kündigungsfrist', 'Verlängerung', 'Wiederholen', 'Erinnern (Tage)', 'Nummer', 'Hinweis'], ...rows] },
+  ];
+  const hp = ['c1', 'KomplettSchutz Haftpflicht', 'Versicherungen', 'Kündigung', '2027-10-01', '3 Monate', '12 Monate', '', 30, 'HP 100', 'Aus der Versicherungs-App'];
+  const hr = ['c2', 'KomplettSchutz Hausrat', 'Versicherungen', 'Kündigung', '2027-03-01', '3 Monate', '12 Monate', '', 30, 'HR-200', ''];
+  const sonder = ['c2-sonder', 'KomplettSchutz Hausrat: Sonderkündigung', 'Versicherungen', 'Termin', '2026-12-22', '', '', 'einmalig', 7, 'HR-200', ''];
+  const plan = planImport(handoff([hp, hr, sonder]) as never, data);
+  assert.equal(plan.source, 'versicherungen');
+  assert.equal(plan.stats.deadlines.removed, 0, 'der Handyvertrag bleibt');
+  assert.equal(plan.stats.deadlines.added, 2);
+  assert.equal(plan.stats.deadlines.updated, 1);
+  const twin = plan.upserts.deadlines.find((d) => d.id === 'hand') as Deadline;
+  assert.equal(twin.title, 'Haftpflicht');
+  assert.equal(twin.leadDays, 45);
+  assert.equal(twin.due, '2027-10-01');
+  const special = plan.upserts.deadlines.find((d) => d.id === 'von-versicherungen:c2-sonder') as Deadline;
+  assert.equal(special.kind, 'termin');
+  assert.equal(special.repeatMonths, undefined);
+  for (const d of plan.upserts.deadlines) { const i = data.deadlines.findIndex((x) => x.id === d.id); if (i >= 0) data.deadlines[i] = { ...(d as Deadline), updatedAt: 2 }; else data.deadlines.push({ ...(d as Deadline), updatedAt: 2 }); }
+  // In der Fristen-App als gekündigt markiert: bleibt beim erneuten Weitergeben gekündigt
+  const hrRec = data.deadlines.find((d) => d.id === 'von-versicherungen:c2')!;
+  Object.assign(hrRec, { closed: '2026-12-15', closedReason: 'gekuendigt' });
+  const again = planImport(handoff([hp, hr]) as never, data);
+  assert.equal(again.stats.deadlines.unchanged, 2);
+  assert.deepEqual(again.removals.deadlines, ['von-versicherungen:c2-sonder']);
+});
+
 for (const [name, fn] of tests) {
   try { await fn(); console.log('✓', name); }
   catch (e) { failed++; console.error('✗', name); console.error(e); }

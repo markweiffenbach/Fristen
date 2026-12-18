@@ -8,9 +8,13 @@
 //   erhalten, solange in der Datei kein späteres Datum steht.
 // • Fehlt eine früher übernommene Zeile in der Datei, wird sie auch in der App entfernt – aber nur für Blätter, die in
 //   der Datei vorhanden sind. Direkt in der App angelegte Fristen bleiben immer unangetastet.
+// • Weitergabe aus einer anderen App (Blatt „Weitergabe“, src/shared/handoff.ts): Nur Fristen dieser Herkunft werden
+//   angelegt, geändert oder entfernt. Gibt es eine Frist mit derselben Vertragsnummer schon, wird sie aktualisiert
+//   statt doppelt angelegt.
 import { CATEGORIES, PERMITS, TEMPLATES, Template } from './catalog';
 import type { ISODate } from './dates';
 import { COLLECTIONS } from './model';
+import { HandoffSource, handoffPrefix, isHandoffSheet, readHandoff } from '../shared/handoff';
 import type { Collection, Deadline, FristenData, Kind, NoticeUnit, Person, Rec, Region, Trip } from './model';
 import {
   CellValue, CollectionStats, Table, cellDate, cellNumber, content, emptyStats, findHeader, isImported, norm, rawText, readTables as readSheets,
@@ -29,7 +33,7 @@ function sheetKind(name: string): Sheet | null {
 }
 
 export const readTables = (bytes: Uint8Array) =>
-  readSheets(bytes, (n) => sheetKind(n) !== null, 'In der Datei wurde keines der Blätter „Personen“, „Fristen“ oder „Reisen“ gefunden.');
+  readSheets(bytes, (n) => sheetKind(n) !== null || isHandoffSheet(n), 'In der Datei wurde keines der Blätter „Personen“, „Fristen“ oder „Reisen“ gefunden.');
 
 export interface ImportPlan {
   upserts: Record<Collection, Rec[]>;
@@ -38,9 +42,14 @@ export interface ImportPlan {
   sheets: Sheet[];
   warnings: string[];
   personNames: string[];
+  /** Weitergabe aus einer anderen App (dann bleibt alles andere unangetastet) */
+  source: HandoffSource | null;
 }
 
 type Draft<T> = Omit<T, 'updatedAt'> & { updatedAt?: number };
+
+/** Vertragsnummern vergleichen ohne Leer- und Satzzeichen („HP 100-2“ = „HP1002“). */
+const numKey = (s: string) => norm(s).replace(/ /g, '');
 
 // ---------- Deutung einzelner Zellen ----------
 
@@ -175,9 +184,13 @@ export function planImport(tables: Table[], current: FristenData): ImportPlan {
   // Aus der App gesicherte Datei (mit ID-Spalte): Das Blatt ist vollständig – fehlende Zeilen wurden in Excel gelöscht
   const complete = new Set<Collection>();
   const usedIds = new Set<string>();
+  const source = readHandoff(tables);
+  const handoff = source ? handoffPrefix(source) : null;
+  let adopted = 0;
   /** ID aus der Datei, sonst die abgeleitete (eine kopierte Zeile mit doppelter ID wird neu angelegt). */
   const givenId = (row: CellValue[], H: Record<string, number>, derived: string) => {
-    const given = H.id !== undefined ? rawText(row[H.id]) : '';
+    let given = H.id !== undefined ? rawText(row[H.id]) : '';
+    if (handoff) given = given ? (given.startsWith(handoff) ? given : handoff + given) : handoff + derived;
     const id = given && !usedIds.has(given) ? given : derived;
     usedIds.add(id);
     return id;
@@ -201,7 +214,7 @@ export function planImport(tables: Table[], current: FristenData): ImportPlan {
     }, ['title', 'start']);
     if (!found) { warnings.push(`Blatt „${t.name}“: Spalten „Reise“ und „Von“ nicht gefunden.`); continue; }
     const { header: H, start } = found;
-    if (H.id !== undefined) complete.add('trips');
+    if (H.id !== undefined && !handoff) complete.add('trips');
     for (let r = start; r < t.rows.length; r++) {
       const row = t.rows[r] ?? [];
       const title = text(row[H.title]);
@@ -258,7 +271,7 @@ export function planImport(tables: Table[], current: FristenData): ImportPlan {
     }, ['title', 'due']);
     if (!found) { warnings.push(`Blatt „${t.name}“: Spalten „Bezeichnung“ und „Datum“ nicht gefunden.`); continue; }
     const { header: H, start } = found;
-    if (H.id !== undefined) complete.add('deadlines');
+    if (H.id !== undefined && !handoff) complete.add('deadlines');
     for (let r = start; r < t.rows.length; r++) {
       const row = t.rows[r] ?? [];
       const title = text(row[H.title]);
@@ -299,12 +312,23 @@ export function planImport(tables: Table[], current: FristenData): ImportPlan {
           d.closedReason = /archiv|nicht mehr/.test(reasonText) ? 'archiviert' : /kuendig/.test(reasonText) ? 'gekuendigt' : /erledig/.test(reasonText) ? 'erledigt'
             : kind === 'kuendigung' ? 'gekuendigt' : 'erledigt';
         }
+        // Weitergabe: vorhandene Frist mit derselben Vertragsnummer aktualisieren statt doppelt anlegen
+        const twin = handoff && d.reference ? current.deadlines.find((x) => !x.deleted && !x.id.startsWith(handoff) && x.kind === d.kind
+          && x.reference && numKey(x.reference) === numKey(d.reference!) && !usedIds.has(x.id)) : undefined;
+        if (twin) {
+          usedIds.add(twin.id);
+          adopted++;
+          fresh.deadlines.push(<Draft<Deadline>>{ ...d, id: twin.id, title: twin.title, personId: twin.personId, category: twin.category,
+            leadDays: twin.leadDays, templateId: twin.templateId, note: twin.note ?? d.note });
+          continue;
+        }
         fresh.deadlines.push(d);
       }
     }
   }
 
   if (undated.length) warnings.push(`Noch ohne Datum, daher nicht übernommen (in der Datei ergänzen): ${undated.join(', ')}.`);
+  if (adopted) warnings.push(`${adopted} ${adopted === 1 ? 'Frist gab' : 'Fristen gab'} es schon mit derselben Vertragsnummer – ${adopted === 1 ? 'sie wird' : 'sie werden'} aktualisiert statt doppelt angelegt.`);
 
   // ---- Mit vorhandenen Daten vergleichen ----
   for (const p of touched.values()) {
@@ -327,10 +351,11 @@ export function planImport(tables: Table[], current: FristenData): ImportPlan {
       else stats[c].unchanged++;
     }
     for (const r of current[c] as Rec[]) {
-      if (!r.deleted && (isImported(r.id) || complete.has(c)) && !seen.has(r.id)) { removals[c].push(r.id); stats[c].removed++; }
+      const mine = handoff ? r.id.startsWith(handoff) : isImported(r.id) || complete.has(c);
+      if (!r.deleted && mine && !seen.has(r.id)) { removals[c].push(r.id); stats[c].removed++; }
     }
   }
-  return { upserts, removals, stats, sheets: [...new Set(sheets)], warnings, personNames: [...new Set([...touched.values()].map((p) => p.name))] };
+  return { upserts, removals, stats, sheets: [...new Set(sheets)], warnings, personNames: [...new Set([...touched.values()].map((p) => p.name))], source };
 }
 
 /** Was in der App erledigt wurde, bleibt erhalten: Verlauf immer, Datum und Abschluss, wenn die Datei nichts Neueres sagt. */

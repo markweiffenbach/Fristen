@@ -4,6 +4,7 @@ import { formatDE, todayISO } from '../../core/dates';
 import { exportXlsx } from '../../core/xlsxexport';
 import { CollectionStats, ImportPlan, hasChanges, overwrittenSince, planImport, readTables } from '../../core/xlsximport';
 import { XLSX_MIME } from '../../shared/xlsxwrite';
+import { HANDOFF_LABEL } from '../../shared/handoff';
 import { h, icon } from '../dom';
 import { message, store } from '../store';
 import { Page, back, card, flash, pickFile, refresh, section, shareFile } from '../ui';
@@ -61,7 +62,8 @@ export function excelPage(): Page {
     busy = true; refresh();
     try {
       await store.applyImport(plan);
-      await store.setPref('lastExcelSync', Date.now());
+      // Eine Weitergabe aus einer anderen App ist kein Abgleich mit der eigenen Excel-Datei
+      if (!plan.source) await store.setPref('lastExcelSync', Date.now());
       const n = COLLECTIONS.reduce((a, c) => a + plan!.stats[c].added + plan!.stats[c].updated, 0);
       done = `Übernommen. ${n} ${n === 1 ? 'Eintrag' : 'Einträge'} neu oder aktualisiert.`;
       flash('Excel-Datei übernommen');
@@ -86,6 +88,9 @@ export function excelPage(): Page {
         h('button', { class: p ? 'secondary' : 'primary', disabled: busy, onclick: choose }, icon('download'), busy && !p ? ' Datei wird gelesen …' : ' Excel-Datei auswählen'),
         error ? h('p', { class: 'error' }, error) : null,
         done ? h('p', { class: 'note' }, icon('checkCircle', 'icon green'), ' ', done) : null,
+        p?.source ? h('div', { class: 'banner info' }, icon('info', 'icon big'),
+          h('div', { class: 'grow' }, h('div', { class: 'strong' }, `Weitergabe aus der ${HANDOFF_LABEL[p.source]}`),
+            h('p', { class: 'sub' }, `Nur Fristen aus der ${HANDOFF_LABEL[p.source]} werden angelegt, aktualisiert oder entfernt. Alle anderen Fristen bleiben unverändert; was hier schon erledigt oder gekündigt ist, bleibt es.`))) : null,
         p ? section(`Vorschau: ${fileName}`,
           ...COLLECTIONS
             .filter((c) => c === 'persons' || p.sheets.includes(c))
@@ -94,7 +99,9 @@ export function excelPage(): Page {
         p && p.warnings.length ? section(`Hinweise (${p.warnings.length})`,
           ...(showAllWarnings ? p.warnings : p.warnings.slice(0, 5)).map((w) => h('div', { class: 'row small' }, icon('alert', 'icon orange'), h('span', { class: 'grow' }, w))),
           p.warnings.length > 5 && !showAllWarnings ? h('button', { class: 'row link', onclick: () => { showAllWarnings = true; refresh(); } }, `Alle ${p.warnings.length} Hinweise zeigen`) : null) : null,
-        p && Object.values(p.stats).some((s) => s.removed) ? h('p', { class: 'caption pad' }, '„Entfernt“: Diese Einträge stammen aus einer früher übernommenen Excel-Datei und fehlen in der neuen Datei.') : null,
+        p && Object.values(p.stats).some((s) => s.removed) ? h('p', { class: 'caption pad' }, p.source
+          ? `„Entfernt“: Diese Fristen kamen früher aus der ${HANDOFF_LABEL[p.source]} und gibt es dort nicht mehr.`
+          : '„Entfernt“: Diese Einträge stammen aus einer früher übernommenen Excel-Datei und fehlen in der neuen Datei.') : null,
         p && overwritten.length ? h('div', { class: 'banner warn' }, icon('alert', 'icon big'),
           h('div', { class: 'grow' }, h('div', { class: 'strong' }, `${overwritten.length} Änderung${overwritten.length === 1 ? '' : 'en'} aus der App ${overwritten.length === 1 ? 'ginge' : 'gingen'} verloren`),
             h('p', { class: 'sub' }, 'Diese Einträge wurden seit dem letzten Abgleich in der App bearbeitet und würden durch die Datei überschrieben oder entfernt:'),

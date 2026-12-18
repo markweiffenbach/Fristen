@@ -41,6 +41,11 @@ Reise in der App; bei einer solchen Datei gilt das Blatt als vollständig, in Ex
 der App entfernt. Vor dem Übernehmen warnt die App, wenn seit dem letzten Abgleich in der App bearbeitete Fristen überschrieben oder
 entfernt würden.
 
+**Weitergabe aus anderen Apps:** Dateien mit dem Blatt „Weitergabe“ (aus der Versicherungs- oder Gesundheits-App) ändern nur
+Einträge, die aus dieser App stammen (ID `von-<app>:…`); eigene und aus der eigenen Excel-Datei übernommene Einträge bleiben
+unangetastet. Ein vorhandener Eintrag mit derselben Vertragsnummer wird ergänzt statt doppelt angelegt. Der Abgleich mit der eigenen
+Excel-Datei bleibt davon unberührt.
+
 **Erinnerungen:** Eine Web-App kann ohne Server keine Mitteilungen schicken. Deshalb erzeugt die App eine Kalenderdatei (`.ics`) mit
 Alarmen zum Vorlauf und am Vortag um 9 Uhr (`src/core/ics.ts`) – standardmäßig ohne Nummern und Notizen.
 

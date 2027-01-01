@@ -8,6 +8,7 @@ import { HANDOFF_LABEL } from '../../shared/handoff';
 import { h, icon } from '../dom';
 import { message, store } from '../store';
 import { Page, back, card, flash, pickFile, refresh, section, shareFile } from '../ui';
+import { device } from '../../shared/device';
 
 const LABEL: Record<Collection, string> = { persons: 'Personen', deadlines: 'Fristen', trips: 'Reisen' };
 
@@ -84,7 +85,7 @@ export function excelPage(): Page {
         h('button', { class: 'secondary', disabled: busy || !store.persons.length, onclick: exportNow }, icon('share'), ' Als Excel-Datei sichern'),
         card(h('div', { class: 'card-title' }, 'Daten aus einer Excel-Datei übernehmen'),
           h('p', { class: 'small' }, 'Die Datei (z. B. „Fristen.xlsx“ in Google Drive) mit den Blättern „Personen“, „Fristen“ und „Reisen“ auswählen: Dateiauswahl → Durchsuchen → Drive. Die App zeigt zuerst, was sich ändert – gespeichert wird erst nach „Übernehmen“.'),
-          h('p', { class: 'caption' }, 'Die Datei wird nur auf diesem iPhone gelesen. Bereits übernommene Zeilen werden erkannt und nicht doppelt angelegt. Bei einer aus der App gesicherten Datei gilt die Datei: In Excel gelöschte Zeilen werden auch in der App entfernt.')),
+          h('p', { class: 'caption' }, `Die Datei wird nur auf ${device.diesem} gelesen. Bereits übernommene Zeilen werden erkannt und nicht doppelt angelegt. Bei einer aus der App gesicherten Datei gilt die Datei: In Excel gelöschte Zeilen werden auch in der App entfernt.`)),
         h('button', { class: p ? 'secondary' : 'primary', disabled: busy, onclick: choose }, icon('download'), busy && !p ? ' Datei wird gelesen …' : ' Excel-Datei auswählen'),
         error ? h('p', { class: 'error' }, error) : null,
         done ? h('p', { class: 'note' }, icon('checkCircle', 'icon green'), ' ', done) : null,

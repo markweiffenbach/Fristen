@@ -5,12 +5,13 @@ import type { Person } from '../../core/model';
 import { h, icon } from '../dom';
 import { DEFAULT_BACKUP_DAYS, message, store } from '../store';
 import { excelPage } from './excel';
-import { VaultError, platformAuthenticatorAvailable } from '../../shared/vault';
+import { platformAuthenticatorAvailable } from '../../shared/vault';
 import {
   Page, back, card, confirmDelete, dateInput, field, flash, navRow, navigate, pickFile, refresh, row, section, selectInput, shareFile, textInput, today,
 } from '../ui';
 import { quickStartPage } from './deadlines';
 import { isPersisted, persistenceText } from '../../shared/persist';
+import { device, setupProblem } from '../../shared/device';
 
 let onWiped: () => void = () => {};
 export function setOnWiped(fn: () => void) { onWiped = fn; }
@@ -36,12 +37,12 @@ export const dataPage = (): Page => ({
           h('div', { class: 'caption' }, store.prefs.lastExchange ? `Zuletzt empfangen am ${formatDE(todayISO(new Date(store.prefs.lastExchange)))}` : 'Verschlüsselte Datei senden oder empfangen'))], () => navigate(exchangePage()))),
       backupSection(),
       securitySection(),
-      section('Gespeichert auf diesem iPhone',
+      section(`Gespeichert auf ${device.diesem}`,
         row('Offene Fristen', String(open)),
         row('Fristen insgesamt', String(store.deadlines.length)),
         row('Reisen', String(store.trips.length))),
       section(null, navRow([icon('info', 'icon accent'), h('span', { class: 'row-label' }, 'Hinweise, Quellen & Haftung')], () => navigate(infoPage()))),
-      h('button', { class: 'secondary danger', onclick: wipeAll }, icon('trash'), ' Alle Daten von diesem iPhone löschen'));
+      h('button', { class: 'secondary danger', onclick: wipeAll }, icon('trash'), ` Alle Daten von ${device.diesem} löschen`));
   },
 });
 
@@ -215,7 +216,7 @@ export function exchangePage(): Page {
             h('li', null, 'Auf dem anderen iPhone die Datei sichern („In Dateien sichern“), dann hier „Datei empfangen“.')),
           h('p', { class: 'caption' }, 'Beide Stände werden zusammengeführt – nichts wird überschrieben, nur Neueres übernommen. Auch Löschungen werden übertragen.')),
         card(h('div', { class: 'form' }, field('Austausch-Passwort', pwInput),
-          h('label', { class: 'row plain toggle-row' }, h('span', { class: 'grow' }, 'Auf diesem iPhone merken (verschlüsselt)'),
+          h('label', { class: 'row plain toggle-row' }, h('span', { class: 'grow' }, `Auf ${device.diesem} merken (verschlüsselt)`),
             h('input', { type: 'checkbox', class: 'toggle', checked: remember, onchange: (e: Event) => { remember = (e.target as HTMLInputElement).checked; } })))),
         error ? h('p', { class: 'error' }, error) : null,
         info ? h('div', { class: 'banner ok' }, icon('checkCircle', 'icon big'), h('p', { class: 'sub' }, info)) : null,
@@ -235,17 +236,17 @@ export function exchangePage(): Page {
 
 function securitySection(): HTMLElement {
   const body = h('div', { class: 'group-body' },
-    h('div', { class: 'row plain' }, icon('phone', 'icon accent'), 'Daten nur auf diesem iPhone, verschlüsselt (AES-256)'),
+    h('div', { class: 'row plain' }, icon('phone', 'icon accent'), `Daten nur auf ${device.diesem}, verschlüsselt (AES-256)`),
     h('div', { class: 'row plain' }, icon('wifioff', 'icon accent'), 'Kein Netzwerkzugriff, keine Cloud, kein Tracking'));
   void store.vault.methods().then(async (m) => {
-    body.append(h('div', { class: 'row plain' }, icon('face', 'icon accent'), `Sperre bei jedem Öffnen: ${[m.passkey ? 'Face ID' : '', m.password ? 'Passwort' : ''].filter(Boolean).join(' oder ')}`));
+    body.append(h('div', { class: 'row plain' }, icon(device.icon, 'icon accent'), `Sperre bei jedem Öffnen: ${[m.passkey ? device.bio : '', m.password ? 'Passwort' : ''].filter(Boolean).join(' oder ')}`));
     body.append(h('div', { class: 'row caption' }, persistenceText(await isPersisted())));
-    if (!m.password) body.append(h('button', { class: 'row link', onclick: addPassword }, icon('key', 'icon accent'), ' Zusätzlich ein Passwort festlegen (falls Face ID nicht geht)'));
+    if (!m.password) body.append(h('button', { class: 'row link', onclick: addPassword }, icon('key', 'icon accent'), ` Zusätzlich ein Passwort festlegen (falls ${device.bio} nicht geht)`));
     if (!m.passkey && await platformAuthenticatorAvailable()) {
       body.append(h('button', { class: 'row link', onclick: async () => {
-        try { await store.vault.setUpWithPasskey(); alert('Face ID ist eingerichtet.'); refresh(); }
-        catch (e) { alert(e instanceof VaultError && e.reason === 'prf-unsupported' ? 'Dieses Gerät kann Face ID nicht zum Verschlüsseln nutzen (ab iOS 18 möglich).' : 'Face ID konnte nicht eingerichtet werden.'); }
-      } }, icon('face', 'icon accent'), ' Face ID einrichten'));
+        try { await store.vault.setUpWithPasskey(); alert(`${device.bio} ist eingerichtet.`); refresh(); }
+        catch (e) { alert(setupProblem(e, true) ?? `${device.bio} konnte nicht eingerichtet werden.`); }
+      } }, icon(device.icon, 'icon accent'), ` ${device.bio} einrichten`));
     }
   });
   return h('section', { class: 'group' }, h('h2', { class: 'group-title' }, 'Datenschutz'), body);
@@ -262,7 +263,7 @@ async function addPassword() {
 }
 
 async function wipeAll() {
-  if (!confirm('Alle Daten von diesem iPhone löschen?\n\nPersonen, Fristen, Reisen und die Schlüssel werden entfernt. Das andere iPhone ist davon nicht betroffen.')) return;
+  if (!confirm(`Alle Daten von ${device.diesem} löschen?\n\nPersonen, Fristen, Reisen und die Schlüssel werden entfernt. Das andere iPhone ist davon nicht betroffen.`)) return;
   if (!confirm('Wirklich alles löschen? Das lässt sich nicht rückgängig machen.')) return;
   await store.wipe();
   onWiped();
@@ -281,7 +282,7 @@ const infoPage = (): Page => ({
         p('Wird ein Kündigungstermin verpasst, verlängert die App den Vertrag automatisch um die eingestellte Verlängerung und zeigt den nächsten Termin.')),
       card(h('h4', null, 'Quellen (Stand Dezember 2026)'),
         p('Führerschein-Umtausch: Fahrerlaubnis-Verordnung, Anlage 8e. Personalausweis und Reisepass: Personalausweisgesetz und Passgesetz (10 Jahre, unter 24 Jahren 6 Jahre). Verbraucherverträge: Gesetz für faire Verbraucherverträge (seit 01.03.2022). Steuererklärung: Abgabefrist nach § 149 Abgabenordnung. Einreise: Auswärtiges Amt und die Behörden der Zielländer.')),
-      card(h('h4', null, 'Datenschutz'), p('Alle Daten liegen verschlüsselt (AES-256-GCM) nur auf diesem iPhone. Die App hat keinerlei Netzwerkzugriff (per Content-Security-Policy gesperrt), keine Analyse-Tools und keinen Server. Entsperrt wird mit Face ID (Passkey) oder Passwort. Beim Verlassen der App wird sofort gesperrt.'),
+      card(h('h4', null, 'Datenschutz'), p(`Alle Daten liegen verschlüsselt (AES-256-GCM) nur auf ${device.diesem}. Die App hat keinerlei Netzwerkzugriff (per Content-Security-Policy gesperrt), keine Analyse-Tools und keinen Server. Entsperrt wird mit ${device.bio} (Passkey) oder Passwort. Beim Verlassen der App wird sofort gesperrt.`),
         p('Wird das App-Symbol vom Home-Bildschirm gelöscht, sind die Daten weg. Deshalb regelmäßig mit dem anderen iPhone austauschen – dann hat jedes iPhone eine vollständige Kopie.')));
   },
 });
